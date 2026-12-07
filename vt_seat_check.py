@@ -1,1 +1,65 @@
+#!/usr/bin/env python3
+"""One-shot VT seat check, meant to be run on a schedule by GitHub Actions.
 
+Reads settings from environment variables (set as GitHub secrets):
+  NTFY_TOPIC  - your ntfy topic name
+  CRNS        - comma-separated CRNs, e.g. 12345,23456
+  VT_TERM     - term code, e.g. 202701 (Spring 2027)
+"""
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+
+TERM = os.environ.get("VT_TERM", "202701")
+CRNS = [c.strip() for c in os.environ.get("CRNS", "").split(",") if c.strip()]
+TOPIC = os.environ.get("NTFY_TOPIC", "")
+URL = "https://apps.es.vt.edu/ssb/HZSKVTSC.P_ProcRequest"
+
+
+def seat_is_open(crn):
+    form = {
+        "CAMPUS": "0", "TERMYEAR": TERM, "CORE_CODE": "AR%", "SUBJ_CODE": "%",
+        "SCHDTYPE": "%", "CRSE_NUMBER": "", "crn": crn, "open_only": "on",
+        "sess_code": "%", "BTN_PRESSED": "FIND class sections", "disp_comments_in": "Y",
+    }
+    req = urllib.request.Request(
+        URL, data=urllib.parse.urlencode(form).encode(),
+        headers={"User-Agent": "Mozilla/5.0 (personal seat checker)"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        html = resp.read().decode("utf-8", errors="replace")
+    if "NO SECTIONS FOUND" in html.upper():
+        return False
+    return re.search(rf"(?<!\d){re.escape(crn)}(?!\d)", html) is not None
+
+
+def notify(title, message):
+    print(f"[ALERT] {title}: {message}")
+    req = urllib.request.Request(
+        f"https://ntfy.sh/{TOPIC}", data=message.encode(),
+        headers={"Title": title, "Priority": "urgent", "Tags": "rotating_light"},
+    )
+    urllib.request.urlopen(req, timeout=15)
+
+
+def main():
+    if not CRNS or not TOPIC:
+        sys.exit("Missing CRNS or NTFY_TOPIC secret.")
+    errors = 0
+    for crn in CRNS:
+        try:
+            if seat_is_open(crn):
+                notify("VT seat open!", f"CRN {crn} has an open spot. Register now in Hokie Spa.")
+            else:
+                print(f"CRN {crn}: full")
+        except Exception as e:
+            errors += 1
+            print(f"CRN {crn}: check failed ({e})")
+    if errors == len(CRNS):
+        sys.exit(1)  # every check failed, so GitHub will flag the run
+
+
+if __name__ == "__main__":
+    main()
