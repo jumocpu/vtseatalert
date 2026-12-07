@@ -1,0 +1,19 @@
+name: VT seat check
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # every 5 minutes (GitHub's minimum)
+  workflow_dispatch:         # lets you run it manually with a button
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check seats
+        run: python3 vt_seat_check.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          CRNS: ${{ secrets.CRNS }}
+          VT_TERM: "202701"   # change this each semester (Fall 2027 = 202709)
