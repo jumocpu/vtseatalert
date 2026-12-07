@@ -18,6 +18,22 @@ TOPIC = os.environ.get("NTFY_TOPIC", "")
 URL = "https://apps.es.vt.edu/ssb/HZSKVTSC.P_ProcRequest"
 
 
+class FollowPostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow 307/308 redirects while keeping the POST form data."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if code in (307, 308):
+            print(f"Redirected ({code}) to: {newurl}")
+            return urllib.request.Request(
+                newurl, data=req.data, method="POST",
+                headers={"User-Agent": "Mozilla/5.0 (personal seat checker)"},
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(FollowPostRedirect)
+
+
 def seat_is_open(crn):
     form = {
         "CAMPUS": "0", "TERMYEAR": TERM, "CORE_CODE": "AR%", "SUBJ_CODE": "%",
@@ -28,8 +44,9 @@ def seat_is_open(crn):
         URL, data=urllib.parse.urlencode(form).encode(),
         headers={"User-Agent": "Mozilla/5.0 (personal seat checker)"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with OPENER.open(req, timeout=30) as resp:
         html = resp.read().decode("utf-8", errors="replace")
+        print(f"Final page: {resp.geturl()}")
     if "NO SECTIONS FOUND" in html.upper():
         return False
     return re.search(rf"(?<!\d){re.escape(crn)}(?!\d)", html) is not None
