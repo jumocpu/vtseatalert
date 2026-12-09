@@ -9,6 +9,7 @@ Reads settings from environment variables (set as GitHub secrets):
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -61,20 +62,42 @@ def notify(title, message):
     urllib.request.urlopen(req, timeout=15)
 
 
-def main():
-    if not CRNS or not TOPIC:
-        sys.exit("Missing CRNS or NTFY_TOPIC secret.")
+def check_all(alerted):
+    """Check every CRN once. Returns the number of failed checks."""
     errors = 0
     for crn in CRNS:
         try:
             if seat_is_open(crn):
-                notify("VT seat open!", f"CRN {crn} has an open spot. Register now in Hokie Spa.")
+                if crn not in alerted:
+                    notify("VT seat open!", f"CRN {crn} has an open spot. Register now in Hokie Spa.")
+                    alerted.add(crn)
+                else:
+                    print(f"CRN {crn}: still open (already alerted)")
             else:
                 print(f"CRN {crn}: full")
+                alerted.discard(crn)  # alert again if it reopens later
         except Exception as e:
             errors += 1
             print(f"CRN {crn}: check failed ({e})")
-    if errors == len(CRNS):
+        time.sleep(2)
+    return errors
+
+
+def main():
+    if not CRNS or not TOPIC:
+        sys.exit("Missing CRNS or NTFY_TOPIC secret.")
+    minutes = float(os.environ.get("LOOP_MINUTES", "0"))      # 0 = check once
+    interval = int(os.environ.get("INTERVAL_SECONDS", "60"))
+    stop_at = time.time() + minutes * 60
+    alerted = set()
+    all_failed = True
+    while True:
+        if check_all(alerted) < len(CRNS):
+            all_failed = False
+        if time.time() + interval >= stop_at:
+            break
+        time.sleep(interval)
+    if all_failed:
         sys.exit(1)  # every check failed, so GitHub will flag the run
 
 
