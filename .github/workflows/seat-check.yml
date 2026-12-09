@@ -2,13 +2,17 @@ name: VT seat check
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes (GitHub's minimum)
+    - cron: "*/30 * * * *"   # start a run every 30 minutes (each run loops for ~29)
   workflow_dispatch:         # lets you run it manually with a button
+
+concurrency:
+  group: vt-seat-check
+  cancel-in-progress: false  # let the current run finish; don't overlap runs
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Check seats
@@ -16,4 +20,6 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           CRNS: ${{ secrets.CRNS }}
-          VT_TERM: "202701"   # change this each semester (Fall 2027 = 202709)
+          VT_TERM: "202701"        # change this each semester (Fall 2027 = 202709)
+          LOOP_MINUTES: "29"       # how long each run keeps checking
+          INTERVAL_SECONDS: "60"   # seconds between checks
